@@ -2,7 +2,8 @@
 
 A client-side Fabric mod for Minecraft 26.3 that does attribute swapping for you. When you attack, it switches to another hotbar slot (for example a sword) so the hit lands with it, then switches back to the slot you were holding.
 
-Made for private and practice testing. Many servers count automatic slot switching as cheating, so check the rules before using it anywhere else.
+> [!WARNING]
+> **Use this in single-player or on private servers only.** Most multiplayer and PvP servers count automatic hotbar swapping as a macro or cheat. Their anticheat can flag it, and you can be kicked or banned. Read a server's rules before you join with this mod enabled. You are responsible for where you use it.
 
 ## Requirements
 
