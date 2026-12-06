@@ -13,6 +13,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MultiPlayerGameModeMixin {
     @Inject(method = "attack(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/entity/Entity;)V", at = @At("HEAD"))
     private void lazyswap$onAttack(Player player, Entity target, CallbackInfo ci) {
-        LazySwap.onAttack(player);
+        LazySwap.onAttack(player, target);
     }
 }

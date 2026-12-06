@@ -19,9 +19,9 @@ Made for private and practice testing. Many servers count automatic slot switchi
 
 ## Usage
 
-Press **V** to turn LazySwap on or off. It starts off each time you launch the game, and the action bar shows `LazySwap: ON` or `LazySwap: OFF`. You can change the key in Options → Controls → Key Binds → Miscellaneous.
+Press **V** to turn LazySwap on or off. It starts off the first time and remembers the setting after that. The action bar shows `LazySwap: ON` or `LazySwap: OFF`. You can change the key in Options → Controls → Key Binds → Miscellaneous.
 
-While it's on, attacking a mob or player follows your **rules**. A rule says "when I attack from these slots, swap to these slots":
+While it's on, attacking a mob or player (not boats, item frames or armor stands) follows your **rules**. A rule says "when I attack from these slots, swap to these slots":
 
 - `1 -> 2`: attacking from slot 1 swaps to slot 2 for the hit.
 - `1 -> 2,3`: several targets cycle one per hit: 2, then 3, then 2 again.
@@ -38,12 +38,13 @@ Slots are numbered 1–9, the same as the hotbar keys.
 
 | Command | What it does |
 |---|---|
-| `/lazyswap` | Show your rules and the swapback and miss settings |
+| `/lazyswap` | Show whether it's on, your rules, and the other settings |
 | `/lazyswap rule add <from> -> <to>` | Add a rule, e.g. `/lazyswap rule add 1,5 -> 2,3`. The `->` and `[ ]` are optional. |
 | `/lazyswap rule remove <slot>` | Stop that slot from triggering a swap |
 | `/lazyswap rule clear` | Remove every rule |
 | `/lazyswap swapback <true\|false>` | Switch back to the slot you had before |
 | `/lazyswap miss <true\|false>` | Also swap when you swing at air (default `false`) |
+| `/lazyswap delay <ms>` | Set `switchDelayMs` (0–10000) |
 
 Each slot can trigger only one rule. Adding a rule for a slot that's already used moves that slot to the new rule. Changes are saved straight away.
 
@@ -59,7 +60,8 @@ The settings live in `.minecraft/config/lazyswap.json`, which is created the fir
   ],
   "switchDelayMs": 0,
   "autoReturn": true,
-  "swapOnMiss": false
+  "swapOnMiss": false,
+  "enabled": false
 }
 ```
 
@@ -68,9 +70,8 @@ The settings live in `.minecraft/config/lazyswap.json`, which is created the fir
 | `rules` | List of rules. `from` holds the slots that trigger the rule; `to` holds the slots it swaps to, cycling one per hit. |
 | `switchDelayMs` | `0` swaps before the hit, so the hit uses the target item. More than `0` lands the hit with your current item, then swaps after that many milliseconds for a follow-up hit. One game tick is 50 ms. |
 | `swapOnMiss` | Also follow the rules when the swing hits air, not just a mob or player. |
+| `enabled` | Whether the mod is on. The toggle key changes this and it's remembered between launches. |
 | `autoReturn` | Switch back afterwards. With a delay of `0` it switches back right after the hit. With a delay, it switches back once the attack cooldown is full. |
-
-`switchDelayMs` has no command yet. Edit the file and restart the game to change it.
 
 ## Building
 

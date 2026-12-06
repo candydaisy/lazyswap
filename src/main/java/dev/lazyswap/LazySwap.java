@@ -16,6 +16,9 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,7 +50,7 @@ public class LazySwap implements ClientModInitializer {
         }
 
         int nextTarget() {
-            return to.get(next++ % to.size());
+            return to.get(Math.floorMod(next++, to.size()));
         }
 
         @Override
@@ -61,11 +64,11 @@ public class LazySwap implements ClientModInitializer {
         long switchDelayMs = 0; // 0 = same-tick pre-attack switch, >0 = post-hit delay
         boolean autoReturn = true;
         boolean swapOnMiss = false; // also swap when the attack hits air
+        boolean enabled = false;
     }
 
     static Config config = new Config();
     private static Path configPath;
-    static boolean enabled;
     private static long switchAt = -1; // wall-clock ms of a pending post-hit switch, -1 = none
     private static boolean awaitingReturn;
     private static int returnSlot; // slot held when the attack started
@@ -80,10 +83,11 @@ public class LazySwap implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (toggle.consumeClick()) {
-                enabled = !enabled;
+                config.enabled = !config.enabled;
                 switchAt = -1;
                 awaitingReturn = false;
-                if (mc.player != null) mc.player.sendOverlayMessage(Component.literal("LazySwap: " + (enabled ? "ON" : "OFF")));
+                save();
+                if (mc.player != null) mc.player.sendOverlayMessage(Component.literal("LazySwap: " + (config.enabled ? "ON" : "OFF")));
             }
             tick(mc);
         });
@@ -113,7 +117,10 @@ public class LazySwap implements ClientModInitializer {
                                 .executes(c -> set(c.getSource(), () -> config.autoReturn = BoolArgumentType.getBool(c, "value")))))
                 .then(literal("miss")
                         .then(argument("value", BoolArgumentType.bool())
-                                .executes(c -> set(c.getSource(), () -> config.swapOnMiss = BoolArgumentType.getBool(c, "value")))))));
+                                .executes(c -> set(c.getSource(), () -> config.swapOnMiss = BoolArgumentType.getBool(c, "value")))))
+                .then(literal("delay")
+                        .then(argument("ms", IntegerArgumentType.integer(0, 10000))
+                                .executes(c -> set(c.getSource(), () -> config.switchDelayMs = IntegerArgumentType.getInteger(c, "ms")))))));
     }
 
     /** Parses "1,5 -> 2,3" or "1,5 2,3" (also accepts [brackets]); slots are 1-9 and come back as 0-8. */
@@ -150,24 +157,35 @@ public class LazySwap implements ClientModInitializer {
 
     private static int set(FabricClientCommandSource source, Runnable change) {
         change.run();
-        try {
-            Files.writeString(configPath, GSON.toJson(config));
-        } catch (IOException e) {
-            LOG.error("Failed to save {}", configPath, e);
-            source.sendError(Component.literal("LazySwap: couldn't save config, change applies until restart"));
-        }
+        if (!save()) source.sendError(Component.literal("LazySwap: couldn't save config, change applies until restart"));
         return show(source);
     }
 
+    private static boolean save() {
+        try {
+            Files.writeString(configPath, GSON.toJson(config));
+            return true;
+        } catch (IOException e) {
+            LOG.error("Failed to save {}", configPath, e);
+            return false;
+        }
+    }
+
     private static int show(FabricClientCommandSource source) {
-        source.sendFeedback(Component.literal("LazySwap: swapback=" + config.autoReturn + ", miss=" + config.swapOnMiss
+        source.sendFeedback(Component.literal("LazySwap: " + (config.enabled ? "ON" : "OFF") + ", swapback=" + config.autoReturn + ", miss=" + config.swapOnMiss + ", delay=" + config.switchDelayMs + "ms"
                 + (config.rules.isEmpty() ? ", no rules" : ", rules: " + config.rules.stream().map(Rule::toString).collect(Collectors.joining("  ")))));
         return 1;
     }
 
     /** Called at the head of MultiPlayerGameMode#attack, before the attack packet is built. */
-    public static void onAttack(Player player) {
-        if (!enabled) return;
+    public static void onAttack(Player player, Entity target) {
+        // Boats, item frames, armor stands etc. aren't fights worth swapping for.
+        if (!config.enabled || !(target instanceof LivingEntity) || target instanceof ArmorStand) return;
+        swap(player);
+    }
+
+    /** Swaps per the rule for the held slot. */
+    private static void swap(Player player) {
         int slot = player.getInventory().getSelectedSlot();
         Rule rule = config.rules.stream().filter(r -> r.from.contains(slot)).findFirst().orElse(null);
         if (rule == null) return;
@@ -183,10 +201,10 @@ public class LazySwap implements ClientModInitializer {
         }
     }
 
-    /** Called when an attack hits air; returns whether onAttack ran. */
+    /** Called when an attack hits air; returns whether the swap logic ran. */
     public static boolean onMiss(Player player) {
-        if (!config.swapOnMiss) return false;
-        onAttack(player);
+        if (!config.enabled || !config.swapOnMiss) return false;
+        swap(player);
         return true;
     }
 
