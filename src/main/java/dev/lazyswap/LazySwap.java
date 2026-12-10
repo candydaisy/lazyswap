@@ -15,11 +15,18 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.AttackRange;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -47,6 +54,10 @@ public class LazySwap implements ClientModInitializer {
         Rule(List<Integer> from, List<Integer> to) {
             this.from = from;
             this.to = to;
+        }
+
+        int peekTarget() {
+            return to.get(Math.floorMod(next, to.size()));
         }
 
         int nextTarget() {
@@ -116,6 +127,7 @@ public class LazySwap implements ClientModInitializer {
                         .then(argument("value", BoolArgumentType.bool())
                                 .executes(c -> set(c.getSource(), () -> config.autoReturn = BoolArgumentType.getBool(c, "value")))))
                 .then(literal("miss")
+                        .executes(c -> set(c.getSource(), () -> config.swapOnMiss = !config.swapOnMiss))
                         .then(argument("value", BoolArgumentType.bool())
                                 .executes(c -> set(c.getSource(), () -> config.swapOnMiss = BoolArgumentType.getBool(c, "value")))))
                 .then(literal("delay")
@@ -177,35 +189,58 @@ public class LazySwap implements ClientModInitializer {
         return 1;
     }
 
-    /** Called at the head of MultiPlayerGameMode#attack, before the attack packet is built. */
-    public static void onAttack(Player player, Entity target) {
-        // Boats, item frames, armor stands etc. aren't fights worth swapping for.
-        if (!config.enabled || !(target instanceof LivingEntity) || target instanceof ArmorStand) return;
-        swap(player);
+    /**
+     * Evaluates a left-click attack or miss before {@code Minecraft#startAttack} reads the held weapon's
+     * components, so swapping to a spear runs {@code piercingAttack} (including Lunge) and holding a spear
+     * can still swap on hit or miss. Returns true if the held slot changed immediately.
+     */
+    public static boolean onStartAttack(Player player, Level level, HitResult hitResult, ItemStack current) {
+        if (!config.enabled || hitResult == null) return false;
+        if (!isSwapTrigger(player, level, hitResult, current)) return false;
+        return swap(player, level);
     }
 
-    /** Swaps per the rule for the held slot. */
-    private static void swap(Player player) {
+    private static boolean isSwapTrigger(Player player, Level level, HitResult hitResult, ItemStack current) {
+        return switch (hitResult.getType()) {
+            case ENTITY -> {
+                // Boats, item frames, armor stands etc. aren't fights worth swapping for.
+                Entity target = ((EntityHitResult) hitResult).getEntity();
+                if (!(target instanceof LivingEntity) || target instanceof ArmorStand) yield false;
+                if (current.has(DataComponents.PIERCING_WEAPON)) yield true;
+                AttackRange attackRange = current.get(DataComponents.ATTACK_RANGE);
+                yield attackRange == null || attackRange.isInRange(player, hitResult.getLocation());
+            }
+            case BLOCK -> config.swapOnMiss && level.getBlockState(((BlockHitResult) hitResult).getBlockPos()).isAir();
+            case MISS -> config.swapOnMiss;
+        };
+    }
+
+    /** Swaps per the rule for the held slot; returns true if the held slot changed immediately. */
+    private static boolean swap(Player player, Level level) {
         int slot = player.getInventory().getSelectedSlot();
         Rule rule = config.rules.stream().filter(r -> r.from.contains(slot)).findFirst().orElse(null);
-        if (rule == null) return;
-        int target = rule.nextTarget();
-        if (target == slot) return; // e.g. 4 -> [5,4]: this hit stays on 4
+        if (rule == null) return false;
+        int target = rule.peekTarget();
+        if (target == slot) {
+            rule.nextTarget(); // e.g. 4 -> [5,4]: this hit stays on 4
+            return false;
+        }
+        if (config.switchDelayMs == 0) {
+            ItemStack targetStack = player.getInventory().getItem(target);
+            if (!targetStack.isItemEnabled(level.enabledFeatures()) || player.cannotAttackWithItem(targetStack, 0)) {
+                return false;
+            }
+            rule.nextTarget();
+            returnSlot = slot;
+            swapSlot = target;
+            select(player, returnSlot, swapSlot);
+            return true;
+        }
+        rule.nextTarget();
         returnSlot = slot;
         swapSlot = target;
-        if (config.switchDelayMs == 0) {
-            // attack() calls ensureHasSentCarriedItem() next, so the slot packet goes out right before the attack packet.
-            select(player, returnSlot, swapSlot);
-        } else {
-            switchAt = System.currentTimeMillis() + config.switchDelayMs;
-        }
-    }
-
-    /** Called when an attack hits air; returns whether the swap logic ran. */
-    public static boolean onMiss(Player player) {
-        if (!config.enabled || !config.swapOnMiss) return false;
-        swap(player);
-        return true;
+        switchAt = System.currentTimeMillis() + config.switchDelayMs;
+        return false;
     }
 
     private static void tick(Minecraft mc) {

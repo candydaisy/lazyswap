@@ -28,6 +28,8 @@ class RuleTest {
     @Test
     void cyclesTargetsPerHit() {
         LazySwap.Rule r = LazySwap.parseRule("4 -> 5,4");
+        assertEquals(4, r.peekTarget());
+        assertEquals(4, r.peekTarget());
         assertEquals(List.of(4, 3, 4, 3), List.of(r.nextTarget(), r.nextTarget(), r.nextTarget(), r.nextTarget()));
     }
 }

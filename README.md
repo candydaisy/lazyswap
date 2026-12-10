@@ -44,7 +44,7 @@ Slots are numbered 1–9, the same as the hotbar keys.
 | `/lazyswap rule remove <slot>` | Stop that slot from triggering a swap |
 | `/lazyswap rule clear` | Remove every rule |
 | `/lazyswap swapback <true\|false>` | Switch back to the slot you had before |
-| `/lazyswap miss <true\|false>` | Also swap when you swing at air (default `false`) |
+| `/lazyswap miss [true\|false]` | Toggle or set swapping when you swing at air (default `false`) |
 | `/lazyswap delay <ms>` | Set `switchDelayMs` (0–10000) |
 
 Each slot can trigger only one rule. Adding a rule for a slot that's already used moves that slot to the new rule. Changes are saved straight away.
